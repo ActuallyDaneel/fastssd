@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FastSSD Thesis Presentation</title>
+    
+    <!-- Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- KaTeX for Math Equations -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+    <style>
+        :root {
+            /* Theme Colors */
+            --bg-main: #060814;
+            --bg-card: rgba(15, 19, 42, 0.65);
+            --bg-card-border: rgba(220, 167, 60, 0.15);
+            --color-primary: #002244; /* UM Deep Blue */
+            --color-secondary: #DCA73C; /* UM Gold */
+            --color-accent: #06B6D4; /* Neon Cyan */
+            --color-red: #EF4444; /* Signal Red */
+            --color-text-main: #F8FAFC;
+            --color-text-muted: #94A3B8;
+            --font-sans: 'Inter', -apple-system, sans-serif;
+            --font-title: 'Outfit', sans-serif;
+            --font-mono: 'Fira Code', monospace;
+            --shadow-premium: 0 20px 40px -15px rgba(0, 0, 0, 0.7);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--color-text-main);
+            font-family: var(--font-sans);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(220, 167, 60, 0.05) 0px, transparent 50%);
+        }
+
+        /* Presentation Container */
+        #deck {
+            flex-grow: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: calc(100vh - 70px);
+        }
+
+        /* Individual Slides */
+        .slide {
+            position: absolute;
+            width: 90%;
+            max-width: 1200px;
+            height: 80%;
+            max-height: 700px;
+            opacity: 0;
+            pointer-events: none;
+            visibility: hidden;
+            transform: scale(0.96) translateY(20px);
+            transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.4s;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            padding: 40px;
+            background: #0a0d1e;
+            border: 1px solid var(--bg-card-border);
+            border-radius: 24px;
+            backdrop-filter: blur(20px);
+            box-shadow: var(--shadow-premium);
+        }
+
+        .slide.active {
+            opacity: 1;
+            pointer-events: auto;
+            visibility: visible;
+            transform: scale(1) translateY(0);
+            z-index: 10;
+        }
+
+        /* Typography & Layouts */
+        h1, h2, h3 {
+            font-family: var(--font-title);
+            font-weight: 700;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            color: var(--color-text-main);
+            margin-bottom: 25px;
+            border-bottom: 2px solid rgba(220, 167, 60, 0.3);
+            padding-bottom: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        h1 .slide-num {
+            font-family: var(--font-mono);
+            font-size: 1.2rem;
+            color: var(--color-secondary);
+            background: rgba(220, 167, 60, 0.1);
+            padding: 4px 12px;
+            border-radius: 30px;
+            border: 1px solid rgba(220, 167, 60, 0.2);
+        }
+
+        .subtitle {
+            font-size: 1.1rem;
+            color: var(--color-text-muted);
+            margin-top: -15px;
+            margin-bottom: 25px;
+            line-height: 1.6;
+        }
+
+        /* Columns */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 40px;
+            align-items: center;
+            flex-grow: 1;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+            gap: 20px;
+            align-items: stretch;
+            flex-grow: 1;
+        }
+
+        /* Bullets and lists */
+        ul {
+            list-style: none;
+        }
+
+        li {
+            position: relative;
+            padding-left: 28px;
+            margin-bottom: 18px;
+            font-size: 1.1rem;
+            line-height: 1.6;
+            color: #E2E8F0;
+        }
+
+        li::before {
+            content: "→";
+            position: absolute;
+            left: 0;
+            top: 0;
+            color: var(--color-secondary);
+            font-weight: bold;
+            font-size: 1.2rem;
+            transition: transform 0.2s;
+        }
+
+        li:hover::before {
+            transform: translateX(4px);
+        }
+
+        li strong {
+            color: var(--color-secondary);
+            font-weight: 600;
+        }
+
+        /* Visual Blocks / Cards */
+        .card {
+            background: rgba(30, 41, 59, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s;
+        }
+
+        .card:hover {
+            border-color: rgba(6, 182, 212, 0.3);
+            background: rgba(30, 41, 59, 0.6);
+            transform: translateY(-4px);
+        }
+
+        .card-title {
+            font-family: var(--font-title);
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--color-accent);
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Math Styling fallback */
+        .math-block {
+            background: rgba(6, 182, 212, 0.05);
+            border-left: 3px solid var(--color-accent);
+            padding: 15px;
+            border-radius: 0 12px 12px 0;
+            margin: 15px 0;
+            font-family: var(--font-mono);
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            max-width: 100%;
+            overflow-x: auto;
+        }
+
+        /* Code Block */
+        pre {
+            background: #02040a;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 18px;
+            border-radius: 12px;
+            overflow-x: auto;
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            color: #E2E8F0;
+            margin-top: 10px;
+        }
+
+        /* Footer Controls */
+        #controls-bar {
+            height: 70px;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(10, 15, 30, 0.8);
+            backdrop-filter: blur(10px);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 40px;
+            z-index: 20;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        button.btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--color-text-main);
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s;
+            font-family: var(--font-sans);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        button.btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: var(--color-accent);
+        }
+
+        button.btn-accent {
+            background: rgba(220, 167, 60, 0.1);
+            border-color: rgba(220, 167, 60, 0.3);
+            color: var(--color-secondary);
+        }
+
+        button.btn-accent:hover {
+            background: rgba(220, 167, 60, 0.2);
+            border-color: var(--color-secondary);
+        }
+
+        /* Timer Dashboard */
+        #timer-display {
+            font-family: var(--font-mono);
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--color-accent);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(6, 182, 212, 0.05);
+            padding: 6px 14px;
+            border-radius: 8px;
+            border: 1px solid rgba(6, 182, 212, 0.1);
+        }
+
+        #timer-display.warning {
+            color: var(--color-secondary);
+            background: rgba(220, 167, 60, 0.08);
+            border-color: rgba(220, 167, 60, 0.2);
+            animation: pulse 1s infinite alternate;
+        }
+
+        #timer-display.danger {
+            color: var(--color-red);
+            background: rgba(239, 68, 68, 0.08);
+            border-color: rgba(239, 68, 68, 0.2);
+            animation: pulse-fast 0.5s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.8; }
+            100% { opacity: 1; }
+        }
+
+        @keyframes pulse-fast {
+            0% { opacity: 0.6; transform: scale(0.98); }
+            100% { opacity: 1; transform: scale(1.02); }
+        }
+
+        /* Progress Bar */
+        #progress-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            z-index: 30;
+        }
+
+        #progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--color-accent), var(--color-secondary));
+            transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* Presenter Notes Overlay */
+        #notes-panel {
+            position: fixed;
+            bottom: 70px;
+            right: 40px;
+            width: 450px;
+            max-height: 300px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid var(--color-secondary);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transform: translateY(120%);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            z-index: 15;
+            backdrop-filter: blur(10px);
+            overflow-y: auto;
+        }
+
+        #notes-panel.active {
+            transform: translateY(0);
+        }
+
+        #notes-panel h4 {
+            font-family: var(--font-title);
+            color: var(--color-secondary);
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #notes-content {
+            font-size: 0.95rem;
+            line-height: 1.6;
+            color: #E2E8F0;
+        }
+
+        /* Title Slide Custom Styling */
+        .slide-title-layout {
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            background-image: 
+                radial-gradient(circle at center, rgba(6, 182, 212, 0.1) 0%, transparent 60%);
+        }
+
+        .slide-title-layout h1 {
+            font-size: 2.8rem;
+            border-bottom: none;
+            margin-bottom: 10px;
+            color: var(--color-text-main);
+            text-align: center;
+            display: block;
+            font-weight: 800;
+        }
+
+        .logo-shield {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 25px;
+            fill: var(--color-secondary);
+        }
+
+        /* SVG Animation Containers */
+        .diagram-container {
+            width: 100%;
+            height: 100%;
+            min-height: 320px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            border-radius: 16px;
+            padding: 15px;
+            position: relative;
+        }
+
+        .diagram-controls {
+            position: absolute;
+            bottom: 15px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        /* Highlight classes */
+        .hl-accent { color: var(--color-accent); font-weight: 600; }
+        .hl-gold { color: var(--color-secondary); font-weight: 600; }
+        .hl-red { color: var(--color-red); font-weight: 600; }
+
+        /* Step explanation block */
+        .step-explanation {
+            font-size: 0.95rem;
+            color: var(--color-text-muted);
+            margin-top: 10px;
+            text-align: center;
+            min-height: 36px;
+            max-width: 80%;
+            line-height: 1.4;
+        }
+
+        /* Responsive SVGs */
+        .diagram-container svg {
+            width: 100% !important;
+            height: auto !important;
+            max-width: 480px;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="progress-container"><div id="progress-bar"></div></div>
+
+    <!-- Presentation slides -->
+    <div id="deck">
+
+        <!-- SLIDE 1: Title Slide -->
+        <div class="slide active slide-title-layout" id="slide-1">
+            <!-- UM Shield Logo representation -->
+            <svg class="logo-shield" viewBox="0 0 100 100">
+                <path d="M50 5 L85 20 C85 60 50 95 50 95 C50 95 15 60 15 20 Z" fill="none" stroke="#DCA73C" stroke-width="4"/>
+                <path d="M50 15 L75 27 C75 55 50 82 50 82 C50 82 25 55 25 27 Z" fill="#002244"/>
+                <text x="50" y="52" fill="#DCA73C" font-family="'Outfit'" font-weight="900" font-size="22" text-anchor="middle">UM</text>
+            </svg>
+            <h1>FastSSD</h1>
+            <p class="subtitle" style="font-size: 1.4rem; font-weight: 500; max-width: 900px;">
+                Accelerating Singular Spectrum Decomposition via Implicit FFT Convolution and Randomized SVD
+            </p>
+            <div style="margin-top: 20px; font-size: 1.1rem; color: var(--color-text-muted);">
+                <p style="font-weight: 600; color: var(--color-text-main); font-size: 1.2rem;">Andreas Binder</p>
+                <p>Bachelor of Science in Data Science and Artificial Intelligence</p>
+                <p>Department of Advanced Computing Sciences, Maastricht University</p>
+                <p style="margin-top: 15px; font-size: 0.95rem;">Supervisors: Prof. R. L. M. Peeters & Dr. J. M. H. Karel</p>
+            </div>
+            
+            <div style="margin-top: 40px; display: inline-flex; gap: 15px; align-items: center; background: rgba(220, 167, 60, 0.08); padding: 8px 18px; border-radius: 30px; border: 1px solid rgba(220, 167, 60, 0.2);">
+                <span style="font-family: var(--font-mono); font-size: 0.9rem; color: var(--color-secondary);">Use Arrow Keys / Spacebar to navigate</span>
+            </div>
+        </div>
+
+        <!-- SLIDE 2: Background & The Problem -->
+        <div class="slide" id="slide-2">
+            <h1>Singular Spectrum Decomposition (SSD)<span class="slide-num">02</span></h1>
+            <div class="grid-2">
+                <div>
+                    <h3 style="color: var(--color-secondary); margin-bottom: 15px;">Algorithm Essence</h3>
+                    <ul>
+                        <li><strong>Data-driven decomposition:</strong> Separates non-stationary signals into physical oscillatory modes (components).</li>
+                        <li><strong>Matrix embedding:</strong> Projects the signal $\mathbf{v}$ into a structured trajectory operator $\mathbf{T}$.</li>
+                        <li><strong>SVD guided loop:</strong> Decomposes $\mathbf{T}$, groups singular vectors based on target frequency, and reconstructs via diagonal averaging.</li>
+                    </ul>
+                </div>
+                
+                <div class="card" style="border-left: 4px solid var(--color-red);">
+                    <div class="card-title" style="color: var(--color-red);">
+                        <svg width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="M7.002 11a1 1 0 1 1 2 0 1 1 0 0 1-2 0zM7.1 4.995a.905.905 0 1 1 1.8 0l-.35 3.507a.553.553 0 0 1-1.1 0L7.1 4.995z"/></svg>
+                        The Explicit Bottleneck
+                    </div>
+                    <p style="font-size: 0.95rem; line-height: 1.6; color: #E2E8F0; margin-bottom: 15px;">
+                        Standard SSD stores and computes the SVD of an $N \times L$ trajectory matrix explicitly.
+                    </p>
+                    <div style="display: flex; flex-direction: column; gap: 10px; font-family: var(--font-mono); font-size: 0.9rem;">
+                        <div style="background: rgba(239, 68, 68, 0.1); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.2);">
+                            Memory Growth: <span class="hl-red">Quadratic $\mathcal{O}(N^2)$</span>
+                        </div>
+                        <div style="background: rgba(239, 68, 68, 0.1); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.2);">
+                            SVD Computation: <span class="hl-red">Cubic $\mathcal{O}(N^3)$</span>
+                        </div>
+                    </div>
+                    <p style="margin-top: 15px; font-size: 0.9rem; color: var(--color-text-muted);">
+                        For signals with $N > 5{,}000$ samples, standard SSD triggers memory exhaustion and extreme runtimes.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 3: FastSSD Core Solution -->
+        <div class="slide" id="slide-3">
+            <h1>FastSSD: Proposed Architecture<span class="slide-num">03</span></h1>
+            <p class="subtitle">FastSSD decouples and replaces the two main computational bottlenecks of SSD.</p>
+            <div class="grid-2">
+                <div class="card" style="border-top: 4px solid var(--color-accent); height: 100%; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <div class="card-title">
+                            <span style="background: rgba(6, 182, 212, 0.1); width: 32px; height: 32px; display: inline-flex; justify-content: center; align-items: center; border-radius: 50%; font-size: 0.95rem; font-family: var(--font-mono);">1</span>
+                            Implicit Trajectory Operators
+                        </div>
+                        <p style="font-size: 0.95rem; line-height: 1.6; color: #E2E8F0; margin-bottom: 15px;">
+                            We never construct or store the trajectory matrix in memory.
+                        </p>
+                        <ul>
+                            <li style="font-size: 0.95rem; margin-bottom: 10px;">Exploits the algebraic structure of Hankel and circulant matrices.</li>
+                            <li style="font-size: 0.95rem; margin-bottom: 10px;">Performs operations quickly in the frequency domain using <strong>FFT convolutions</strong>.</li>
+                        </ul>
+                    </div>
+                    <div style="background: rgba(6, 182, 212, 0.05); padding: 12px; border-radius: 8px; font-family: var(--font-mono); font-size: 0.95rem; text-align: center; border: 1px solid rgba(6, 182, 212, 0.1); margin-top: 15px;">
+                        Memory Scaling: <span class="hl-accent">Linear $\mathcal{O}(N)$</span>
+                    </div>
+                </div>
+
+                <div class="card" style="border-top: 4px solid var(--color-secondary); height: 100%; display: flex; flex-direction: column; justify-content: space-between;">
+                    <div>
+                        <div class="card-title" style="color: var(--color-secondary);">
+                            <span style="background: rgba(220, 167, 60, 0.1); width: 32px; height: 32px; display: inline-flex; justify-content: center; align-items: center; border-radius: 50%; font-size: 0.95rem; font-family: var(--font-mono);">2</span>
+                            Low-Rank Randomized SVD
+                        </div>
+                        <p style="font-size: 0.95rem; line-height: 1.6; color: #E2E8F0; margin-bottom: 15px;">
+                            We avoid computing the full, expensive SVD of the trajectory matrix.
+                        </p>
+                        <ul>
+                            <li style="font-size: 0.95rem; margin-bottom: 10px;">Uses random projections to target only the most important components ($K=60$).</li>
+                            <li style="font-size: 0.95rem; margin-bottom: 10px;">Integrates a fixed seed to guarantee consistent, reproducible results.</li>
+                        </ul>
+                    </div>
+                    <div style="background: rgba(220, 167, 60, 0.05); padding: 12px; border-radius: 8px; font-family: var(--font-mono); font-size: 0.95rem; text-align: center; border: 1px solid rgba(220, 167, 60, 0.1); margin-top: 15px;">
+                        Computation Scaling: <span class="hl-gold">Near-Linear $\mathcal{O}(N \log N)$</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 4: Implicit FFT Operator -->
+        <div class="slide" id="slide-4">
+            <h1>Implicit Trajectory Operator via FFT<span class="slide-num">04</span></h1>
+            <div class="grid-2">
+                <div>
+                    <h3 style="color: var(--color-accent); margin-bottom: 15px;">Concept & Mechanics</h3>
+                    <p style="font-size: 0.95rem; line-height: 1.5; margin-bottom: 15px;">
+                        The trajectory matrix is structured with repeating shifted windows. Instead of building the large matrix explicitly, we calculate the multiplication quickly in the frequency domain using the Fast Fourier Transform (FFT):
+                    </p>
+                    <div class="math-block">$$\mathbf{M}\mathbf{x} = \text{InverseFFT}\Big(\text{FFT}(\text{Signal}) \times \text{FFT}(\text{Vector})\Big)$$</div>
+                    <p style="font-size: 0.95rem; line-height: 1.5; margin-bottom: 15px;">
+                        By reversing the vector and slicing the output's edges, we get the exact same results as traditional multiplication, but without the memory footprint.
+                    </p>
+                    <p style="font-size: 0.95rem; line-height: 1.5; color: var(--color-text-muted);">
+                        The transpose product $\mathbf{M}^T\mathbf{y}$ is computed similarly using the complex conjugate of the signal's FFT.
+                    </p>
+                </div>
+                
+                <div class="diagram-container" id="container-fft">
+                    <!-- Dynamic SVG for FFT Convolution -->
+                    <svg id="svg-fft" width="480" height="300" viewBox="0 0 480 300"></svg>
+                    <div class="step-explanation" id="exp-fft">Click "Next Step" to animate the implicit convolution.</div>
+                    <div class="diagram-controls">
+                        <button class="btn" onclick="prevFFTStep()">Prev</button>
+                        <button class="btn btn-accent" onclick="nextFFTStep()">Next Step</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 5: Randomized SVD -->
+        <div class="slide" id="slide-5">
+            <h1>Solver 1: Bounded-Rank Randomized SVD<span class="slide-num">05</span></h1>
+            <div class="grid-2">
+                <div class="diagram-container" id="container-rsvd">
+                    <!-- Dynamic SVG for rSVD -->
+                    <svg id="svg-rsvd" width="480" height="300" viewBox="0 0 480 300"></svg>
+                    <div class="step-explanation" id="exp-rsvd">Click "Next Step" to follow the randomized subspace projections.</div>
+                    <div class="diagram-controls">
+                        <button class="btn" onclick="prevRSVDStep()">Prev</button>
+                        <button class="btn btn-accent" onclick="nextRSVDStep()">Next Step</button>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 style="color: var(--color-secondary); margin-bottom: 15px;">Step-by-Step Flow</h3>
+                    <ul style="font-size: 0.95rem;">
+                        <li style="margin-bottom: 10px;"><strong>1. Random Sketch:</strong> Generate a small random matrix to compress the signal space from size $N$ down to $K=60$.</li>
+                        <li style="margin-bottom: 10px;"><strong>2. Power Iterations:</strong> Refine the projection through a small loop to amplify key signal components and suppress noise.</li>
+                        <li style="margin-bottom: 10px;"><strong>3. Orthonormalization:</strong> Form a clean, orthogonal coordinate system ($Q$) representing the compressed space.</li>
+                        <li style="margin-bottom: 10px;"><strong>4. Project & Small SVD:</strong> Project the original operator into this coordinate system to get a tiny matrix and run standard SVD on it.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 6: ARPACK Solver & Comparisons -->
+        <div class="slide" id="slide-6">
+            <h1>Solver 2: ARPACK & Solver Comparisons<span class="slide-num">06</span></h1>
+            <div class="grid-2">
+                <div>
+                    <h3 style="color: var(--color-accent); margin-bottom: 12px;">The ARPACK Solver Option</h3>
+                    <p style="font-size: 0.95rem; line-height: 1.6; margin-bottom: 15px;">
+                        SciPy's `svds(solver='arpack')` uses the implicitly restarted Arnoldi/Lanczos method. Like rSVD, it accesses $\mathbf{M}$ only through matrix-vector products.
+                    </p>
+                    
+                    <h3 style="color: var(--color-secondary); margin-bottom: 12px;">Core Comparison</h3>
+                    <ul style="font-size: 0.95rem;">
+                        <li style="margin-bottom: 8px;"><strong>Complexity:</strong> Both scale at $\mathcal{O}(N \log N)$ and $\mathcal{O}(N)$ memory.</li>
+                        <li style="margin-bottom: 8px;"><strong>Determinism:</strong> rSVD with fixed seed is 100% reproducible. ARPACK uses random initialization and can drift across environments.</li>
+                        <li style="margin-bottom: 8px;"><strong>Convergence:</strong> ARPACK depends on the singular value gap. Under heavy noise, values cluster, stalling ARPACK; rSVD has a fixed iteration cost regardless of gap.</li>
+                    </ul>
+                </div>
+                
+                <div class="card" style="border-left: 4px solid var(--color-accent);">
+                    <div class="card-title">Solver Execution Paradigm</div>
+                    <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: left; margin-top: 10px;">
+                        <thead>
+                            <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: var(--color-accent);">
+                                <th style="padding: 8px 0;">Metric</th>
+                                <th style="padding: 8px 0;">rSVD (Default)</th>
+                                <th style="padding: 8px 0;">ARPACK</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
+                                <td style="padding: 8px 0; color: var(--color-text-muted);">Runtime</td>
+                                <td style="padding: 8px 0;" class="hl-accent">Predictable</td>
+                                <td style="padding: 8px 0;">Gap-dependent</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
+                                <td style="padding: 8px 0; color: var(--color-text-muted);">Robustness</td>
+                                <td style="padding: 8px 0;" class="hl-accent">High (no stalling)</td>
+                                <td style="padding: 8px 0;">May fail to converge</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 8px 0; color: var(--color-text-muted);">Reproducible</td>
+                                <td style="padding: 8px 0;" class="hl-accent">Yes (Fixed PRNG)</td>
+                                <td style="padding: 8px 0;">Requires wrapper seed</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 7: Noise Divergence & Bounded-Rank Regularization -->
+        <div class="slide" id="slide-7">
+            <h1>Bounded-Rank Regularization under Noise<span class="slide-num">07</span></h1>
+            <div class="grid-2">
+                <div>
+                    <h3 style="color: var(--color-secondary); margin-bottom: 15px;">The Noise Divergence Phenomenon</h3>
+                    <ul>
+                        <li><strong>Divergence:</strong> Below $15\text{ dB}$, FastSSD and standard SSD outputs diverge due to different mathematical treatments of noise.</li>
+                        <li><strong>The Regularization Advantage:</strong> In this divergence zone, FastSSD exhibits <strong>higher ground-truth correlation</strong> than standard SSD.</li>
+                        <li><strong>Why?</strong> Noise energy is spread across the singular spectrum. Standard SSD calculates its energy thresholds on the full noisy spectrum, dragging in noise vectors. FastSSD restricts the rank ($K=60$), naturally cutting off the noise floor. This acts as an implicit denoiser (regularizer).</li>
+                    </ul>
+                </div>
+                
+                <div class="diagram-container" id="container-noise-chart">
+                    <!-- SVG Noise Divergence Chart -->
+                    <svg id="svg-noise" width="480" height="300" viewBox="0 0 480 300"></svg>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 8: Scalability & Performance -->
+        <div class="slide" id="slide-8">
+            <h1>Experimental Results: Scalability<span class="slide-num">08</span></h1>
+            <div class="grid-2">
+                <div class="diagram-container" id="container-scaling-chart">
+                    <!-- SVG Complexity Scaling Chart -->
+                    <svg id="svg-scaling" width="480" height="300" viewBox="0 0 480 300"></svg>
+                </div>
+
+                <div>
+                    <h3 style="color: var(--color-accent); margin-bottom: 15px;">Empirical Verification</h3>
+                    <ul>
+                        <li><strong>Linear Memory Growth:</strong> Peak memory usage grows linearly. At $N = 20{,}000$, standard SSD consumes $\approx 1.5\text{ GB}$ (quadratic curve), while FastSSD remains flat at $< 40\text{ MB}$.</li>
+                        <li><strong>Efficient Time Scaling:</strong> Execution time scales near-linearly. Standard SSD grows cubically, making it unusable for large signals.</li>
+                        <li><strong>Scaling Barrier:</strong> Standard SSD fails due to memory exhaustion above $5{,}000$ samples. FastSSD easily scales to massive samples on standard workstation hardware.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLIDE 9: Conclusion -->
+        <div class="slide" id="slide-9">
+            <h1>Conclusion & Core Contributions<span class="slide-num">09</span></h1>
+            <div class="grid-2">
+                <div>
+                    <h3 style="color: var(--color-secondary); margin-bottom: 12px;">Research Questions Answered</h3>
+                    <ul style="font-size: 0.9rem;">
+                        <li style="margin-bottom: 8px;"><strong>RQ1 (Structure):</strong> Circulant/Hankel structures allow exact mapping to 1D FFT convolutions, eliminating explicit matrix storage.</li>
+                        <li style="margin-bottom: 8px;"><strong>RQ2 (Fidelity):</strong> FastSSD matches standard SSD to machine precision ($\approx 10^{-12}$) on clean signals.</li>
+                        <li style="margin-bottom: 8px;"><strong>RQ3 (Randomization & Noise):</strong> Fixed seed guarantees full reproducibility. Below $15\text{ dB}$ SNR, bounded-rank approximation acts as an implicit denoiser.</li>
+                        <li style="margin-bottom: 8px;"><strong>RQ4 (Scaling):</strong> Complexity reduced to near-linear $\mathcal{O}(N \log N)$ and $\mathcal{O}(N)$ memory.</li>
+                    </ul>
+                </div>
+                
+                <div class="card" style="border-top: 4px solid var(--color-secondary);">
+                    <div class="card-title" style="color: var(--color-secondary);">Societal & Future Outlook</div>
+                    <p style="font-size: 0.9rem; line-height: 1.5; color: #E2E8F0; margin-bottom: 12px;">
+                        <strong>Edge computing:</strong> Near-linear complexity enables real-time signal analysis on low-resource clinical/industrial devices (wearables, edge vibration sensors).
+                    </p>
+                    <p style="font-size: 0.9rem; line-height: 1.5; color: #E2E8F0;">
+                        <strong>Future work:</strong> GPU acceleration, adaptive rank-limit selection, multi-variate signal decomposition.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Presenter Notes Overlay -->
+    <div id="notes-panel">
+        <h4>Presenter Notes <button class="btn" style="padding: 2px 6px; font-size: 0.75rem;" onclick="toggleNotes()">Close</button></h4>
+        <div id="notes-content">Notes will appear here.</div>
+    </div>
+
+    <!-- Footer navigation bar -->
+    <div id="controls-bar">
+        <div class="btn-group">
+            <button class="btn btn-accent" onclick="toggleNotes()">Notes (N)</button>
+            <button class="btn" onclick="resetTimer()">Reset Timer</button>
+        </div>
+        
+        <div id="timer-display">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span id="timer-time">10:00</span>
+        </div>
+
+        <div class="btn-group">
+            <button class="btn" onclick="prevSlide()">← Prev</button>
+            <button class="btn btn-accent" onclick="nextSlide()">Next (Space) →</button>
+        </div>
+    </div>
+
+    <!-- Presentation Engine -->
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        let currentSlideIndex = 0;
+        
+        // Presenter Notes Content mapping
+        const speakerNotes = [
+            "SLIDE 1: Welcome everyone and introduce the title. State that Singular Spectrum Decomposition is a powerful but computationally limited technique, and this thesis introduces 'FastSSD' which overcomes these limitations. Keep this brief (~30 seconds).",
+            "SLIDE 2: Explain standard SSD. Mention it relies on embedding a time series into a trajectory matrix. The key issue: for N samples, a trajectory matrix of size N x L requires N^2 memory and N^3 SVD computation. This fails completely beyond 5000 samples. We need a way to skip explicit construction.",
+            "SLIDE 3: Introduce FastSSD's two core components: 1) Implicit Trajectory Operators using FFT convolutions to reduce memory to linear O(N). 2) Low-Rank Randomized SVD to reduce computation to O(N log N). Explain that the SVD is capped at K=60.",
+            "SLIDE 4: Detail the mathematics of the Implicit Operator. Walk through the interactive diagram (click 'Next Step' to show sliding window vs FFT correlation). Point out that the transpose product M^T*y uses the complex conjugate of the signal's FFT.",
+            "SLIDE 5: Explain Randomized SVD. Click 'Next Step' to show the projection flow. Explain how QR decomposition creates an orthonormal basis Q, and how standard SVD is only run on a small projected matrix B^T of size L x K.",
+            "SLIDE 6: Compare rSVD and ARPACK. Highlight that ARPACK is gap-dependent and can stall/fail in noise, while rSVD is predictable and stable. Mention that fixed-seed rSVD solves the reproducibility issue of randomized algorithms.",
+            "SLIDE 7: Discuss the noise divergence results. Point out the plot: below 15dB, FastSSD and standard SSD outputs diverge, but FastSSD has *better* correlation with ground truth. This is a crucial finding: rank truncation acts as an implicit regularizer.",
+            "SLIDE 8: Present empirical scalability results. Point out the charts: FastSSD scales as O(N) memory and O(N log N) time, while standard SSD fails due to memory exhaustion above 5,000 samples.",
+            "SLIDE 9: Summarize: FastSSD solves the computational bounds, adds noise regularization, guarantees reproducibility, and enables real-time edge deployment. Open the floor to questions."
+        ];
+
+        function updateSlide() {
+            slides.forEach((slide, idx) => {
+                if (idx === currentSlideIndex) {
+                    slide.classList.add('active');
+                } else {
+                    slide.classList.remove('active');
+                }
+            });
+            
+            // Progress Bar
+            const progress = (currentSlideIndex / (slides.length - 1)) * 100;
+            document.getElementById('progress-bar').style.width = `${progress}%`;
+            
+            // Presenter Notes
+            document.getElementById('notes-content').innerHTML = speakerNotes[currentSlideIndex] || "No notes.";
+
+            // Math equations are rendered once globally at initialization
+
+            // Fire diagram events if slide has diagrams
+            if (window.initDiagrams) {
+                window.initDiagrams(currentSlideIndex);
+            }
+        }
+
+        function nextSlide() {
+            if (currentSlideIndex < slides.length - 1) {
+                currentSlideIndex++;
+                updateSlide();
+            }
+        }
+
+        function prevSlide() {
+            if (currentSlideIndex > 0) {
+                currentSlideIndex--;
+                updateSlide();
+            }
+        }
+
+        // Presenter Timer Logic (10:00 Countdown)
+        let totalSeconds = 600; // 10 minutes
+        let timerInterval;
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                if (totalSeconds > 0) {
+                    totalSeconds--;
+                    updateTimerDisplay();
+                } else {
+                    clearInterval(timerInterval);
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(Math.abs(totalSeconds) / 60);
+            const seconds = Math.abs(totalSeconds) % 60;
+            const formatted = `${totalSeconds < 0 ? '-' : ''}${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            
+            const timerEl = document.getElementById('timer-time');
+            const containerEl = document.getElementById('timer-display');
+            timerEl.textContent = formatted;
+            
+            // Warning states
+            if (totalSeconds <= 120 && totalSeconds > 0) { // 2 minutes remaining
+                containerEl.className = 'warning';
+            } else if (totalSeconds <= 0) { // Time's up
+                containerEl.className = 'danger';
+            } else {
+                containerEl.className = '';
+            }
+        }
+
+        function resetTimer() {
+            clearInterval(timerInterval);
+            totalSeconds = 600;
+            updateTimerDisplay();
+            startTimer();
+        }
+
+        function toggleNotes() {
+            const panel = document.getElementById('notes-panel');
+            panel.classList.toggle('active');
+        }
+
+        // Key Listeners
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+                e.preventDefault();
+                nextSlide();
+            } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                e.preventDefault();
+                prevSlide();
+            } else if (e.key === 'n' || e.key === 'N') {
+                toggleNotes();
+            }
+        });
+
+        function renderMath() {
+            if (window.renderMathInElement) {
+                renderMathInElement(document.body, {
+                    delimiters: [
+                        {left: '$$', right: '$$', display: true},
+                        {left: '$', right: '$', display: false},
+                        {left: '\\(', right: '\\)', display: false},
+                        {left: '\\[', right: '\\]', display: true}
+                    ],
+                    throwOnError: false
+                });
+            }
+        }
+
+        // Initialize
+        renderMath();
+        updateSlide();
+        startTimer();
+    </script>
+    
+    <!-- Custom presentation diagrams -->
+    <script src="diagrams.js"></script>
+</body>
+</html>

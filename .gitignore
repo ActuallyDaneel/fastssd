@@ -1,0 +1,11 @@
+
+# added by dsh publish pass
+__pycache__/
+*.pyc
+.venv/
+venv/
+archive (1)/
+Archive (2)/
+fftw-3.3.5-dll64/
+FastSSD.zip
+.claude/

@@ -1,0 +1,318 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{FastSSD: Accelerating Singular Spectrum Decomposition via Implicit FFT Convolution and Randomized SVD\\
+\thanks{This thesis was prepared in partial fulfilment of the requirements for the Degree of Bachelor of Science in Data Science and Artificial Intelligence, Maastricht University. Supervisors: Prof. R.~L.~M.~Peeters and Dr. J.~M.~H.~Karel.}
+}
+
+\author{\IEEEauthorblockN{Andreas Binder}
+\IEEEauthorblockA{\textit{Department of Advanced Computing Sciences} \\
+\textit{Faculty of Science and Engineering}\\
+\textit{Maastricht University}\\
+Maastricht, The Netherlands}
+}
+
+\maketitle
+
+
+\begin{abstract}
+Singular Spectrum Decomposition (SSD) is a signal processing technique that separates a complex signal into its individual oscillatory components---useful in applications from biomedical monitoring to mechanical fault detection. However, standard SSD builds and stores a large intermediate matrix that grows quadratically with signal length, making it impractical for signals longer than a few thousand samples. This thesis proposes FastSSD, a redesign that avoids constructing this matrix entirely. FastSSD uses Fast Fourier Transform (FFT) convolutions to apply the matrix operations implicitly and replaces the full matrix decomposition step with a randomized approximation that targets only the most important components. Together, these changes reduce runtime from cubic to near-linear scaling in signal length and cut memory usage from quadratic to linear. On clean signals, FastSSD reproduces standard SSD to numerical precision ($\sim\!10^{-12}$). Under noisy conditions, bounded-rank approximation acts as an implicit regularizer, matching standard SSD at high SNR and improving ground-truth correlation at lower SNR levels. FastSSD also scales to hundreds of thousands of samples---well beyond the reach of standard SSD---and produces fully reproducible results despite using randomized computations. These findings position FastSSD as a practical, scalable alternative to both standard SSD and Empirical Mode Decomposition for non-stationary signal analysis.
+\end{abstract}
+
+\begin{IEEEkeywords}
+singular spectrum decomposition, randomized SVD, FFT convolution, time series decomposition, signal processing
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+The analysis of non-linear and non-stationary time series is a fundamental problem in signal processing, with applications in biomedical diagnostics and mechanical fault detection. Empirical Mode Decomposition (EMD) \cite{huang1998} has been widely used for extracting intrinsic mode functions, but suffers from mode mixing and limited mathematical interpretability. To address these limitations, ensemble variants such as Ensemble EMD (EEMD) \cite{wu2009} and Complete EEMD with Adaptive Noise (CEEMDAN) \cite{torres2011} have been proposed, adding white noise and averaging over multiple trials. While effective at reducing mode mixing, these methods multiply computational cost and introduce additional tuning parameters.
+
+Singular Spectrum Decomposition (SSD) \cite{bonizzi2014} was proposed as an alternative with a more transparent matrix-based formulation. Built upon the foundational framework of Singular Spectrum Analysis (SSA) \cite{golyandina2001}, SSD embeds a signal into a structured trajectory operator and applies SVD to extract oscillatory components, connecting time-series decomposition to well-understood linear algebraic tools. SSD extends SSA by introducing an iterative, frequency-guided component extraction loop rather than relying on manual grouping.
+
+The main limitation of SSD is computational. The standard formulation constructs an $N \times L$ trajectory matrix, requiring $\mathcal{O}(NL)$ memory and $\mathcal{O}(NL\min(N,L))$ SVD cost---both scaling as $\mathcal{O}(N^2)$ and $\mathcal{O}(N^3)$ respectively when $L$ is proportional to $N$. For signals beyond a few thousand samples, these costs become prohibitive. However, these costs arise from the explicit matrix construction; the underlying decomposition can be carried out without materializing the matrix, as the structured alternatives discussed below demonstrate.
+
+The key insight is that SSD's trajectory matrix has a highly regular structure. Specifically, it is a Hankel matrix (constant along each anti-diagonal), and for oscillatory components SSD constructs a circulant variant. This structure has a well-known algebraic consequence: circulant matrices are diagonalized by the Discrete Fourier Transform (DFT) matrix \cite{gray2006}, meaning that multiplying the trajectory matrix by a vector can be computed as a convolution via the FFT in $\mathcal{O}(N \log N)$ time \cite{golub2013}, without ever storing the matrix itself. Beliakov \cite{beliakov2014} extends this to Hankel matrices, and Korobeynikov \cite{korobeynikov2010} demonstrated that exploiting this structure in SSA implementations yields $\mathcal{O}(kN \log N)$ complexity for the dominant $k$ components. In other words, the trajectory matrix can be replaced by an implicit operator that performs equivalent matrix-vector products using only $\mathcal{O}(N)$ memory.
+
+Once the matrix exists only as an implicit operator, the choice of SVD algorithm is constrained to methods that access the matrix solely through matrix-vector products---which is precisely the setting for which randomized SVD (rSVD) was designed. Halko et al.\ \cite{halko2011} established a rigorous framework for randomized matrix decompositions that approximate the dominant singular subspace by projecting against random test vectors, with probabilistic error bounds later extended by Martinsson and Tropp \cite{martinsson2020}. Because rSVD requires only a small number of matrix-vector products to extract the top-$k$ components, it pairs naturally with the implicit FFT operator: each product costs $\mathcal{O}(N \log N)$, and only $\mathcal{O}(k)$ products are needed, yielding an overall decomposition cost that scales as $\mathcal{O}(kN \log N)$ rather than $\mathcal{O}(N^3)$.
+
+The research addresses four questions:
+
+\begin{enumerate}
+    \item How can the SSD trajectory operator be reformulated as an implicit FFT-based convolution, and what structural properties of the matrix make this possible?
+    \item To what extent does the implicit formulation reduce memory usage relative to explicit construction, and under which conditions is numerical accuracy preserved?
+    \item How effectively does a fixed-seed randomized SVD, combined with the implicit operator, approximate deterministic solvers in terms of accuracy and reproducibility?
+    \item Under which signal conditions does FastSSD match or exceed standard SSD and EMD in decomposition quality, and how do the methods compare in computational scaling?
+\end{enumerate}
+
+The contribution of this thesis is the design and evaluation of a FastSSD implementation that addresses each computational bottleneck separately: FFT-based convolution replaces explicit trajectory matrix construction, reducing memory from $\mathcal{O}(N^2)$ to $\mathcal{O}(N)$; randomized SVD replaces the full SVD of the rectangular trajectory matrix, reducing per-iteration cost from $\mathcal{O}(N^3)$ to $\mathcal{O}(KN \log N)$ for fixed rank $K$ and power-iteration count $q$. The remainder of this report is organized as follows. Section~II describes the standard SSD algorithm and the proposed FastSSD method. Section~III details the experimental design. Section~IV reports the empirical results. Section~V provides interpretation and discusses limitations. Section~VI draws conclusions and reflects on broader implications.
+
+
+\section{Methods}
+
+This section first defines the standard SSD algorithm (Section~\ref{sec:standard_ssd}), then describes how FastSSD replaces each explicit matrix operation with an implicit equivalent (Section~\ref{sec:fastssd}).
+
+\subsection{Standard SSD}
+\label{sec:standard_ssd}
+
+\subsubsection{Trajectory Matrix Embedding}
+
+Given a time series $\mathbf{v} = (v_1, \ldots, v_N)^T$ of length $N$ and embedding dimension $L$ ($K = N - L + 1$), the trajectory matrix is the $L \times K$ Hankel matrix:
+\begin{equation}
+\mathbf{T} = \begin{pmatrix}
+v_1 & v_2 & \cdots & v_K \\
+v_2 & v_3 & \cdots & v_{K+1} \\
+\vdots & \vdots & \ddots & \vdots \\
+v_L & v_{L+1} & \cdots & v_N
+\end{pmatrix}
+\end{equation}
+Each column is a length-$L$ window slid along the signal. For oscillatory components, SSD constructs a circulant trajectory matrix using periodic extension.
+
+\subsubsection{SVD and Component Extraction}
+
+The trajectory matrix is decomposed via the SVD:
+\begin{equation}
+\mathbf{T} = \mathbf{U} \mathbf{S} \mathbf{V}^T = \sum_{i=1}^{r} \sigma_i \mathbf{u}_i \mathbf{v}_i^T
+\end{equation}
+where $\sigma_1 \ge \cdots \ge \sigma_r > 0$ are the singular values and $r = \text{rank}(\mathbf{T})$. Each elementary matrix captures a fraction $\sigma_i^2 / \sum_j \sigma_j^2$ of total energy. Singular vectors whose left vectors $\mathbf{u}_i$ exhibit a dominant spectral peak near the target frequency $f_d$ are grouped, summed to form $\hat{\mathbf{T}}_k$, and recovered via \emph{diagonal averaging}:
+\begin{equation}
+c(t) = \frac{1}{|\mathcal{D}_t|} \sum_{(i,j) \in \mathcal{D}_t} \hat{T}_{i,j}
+\end{equation}
+where $\mathcal{D}_t = \{(i,j) : i + j = t + 1\}$.
+
+\subsubsection{Iterative Residual Extraction}
+
+SSD operates as an iterative deflation procedure. After extracting component $c_k$, the residual is updated $\mathbf{r} \leftarrow \mathbf{r} - c_k$ and the process repeats. Extraction terminates when:
+\begin{equation}
+\frac{\|\mathbf{r}\|^2}{\|\mathbf{v}\|^2} \le \tau
+\end{equation}
+The computational cost is dominated by the SVD at each iteration, requiring the explicit trajectory matrix to be constructed and stored.
+
+\subsection{FastSSD: Proposed Method}
+\label{sec:fastssd}
+
+FastSSD addresses SSD's computational limitations through three components: implicit FFT-based trajectory operators, low-rank SVD solvers with fixed-seed reproducibility, and spectral-heuristic parameter initialization.
+
+\subsubsection{Implicit Trajectory Operator via FFT}
+
+In standard SSD, the trajectory matrix requires $\mathcal{O}(NL)$ memory, becoming $\mathcal{O}(N^2)$ when $L \propto N$. FastSSD eliminates this by framing trajectory matrix multiplication as convolution. Using the Convolution Theorem:
+\begin{equation}
+\mathbf{M}\mathbf{x} = \mathcal{F}^{-1}\left(\mathcal{F}(\mathbf{v}) \cdot \mathcal{F}(\mathbf{x}_{\text{pad}})\right)
+\end{equation}
+where $\mathcal{F}$ denotes the FFT and $\cdot$ multiplication. This reduces memory to strictly $\mathcal{O}(N)$ since the trajectory matrix is never materialized. For the trend component (Hankel structure), a zero-padded linear convolution replicates the operator without construction \cite{beliakov2014}.
+
+\subsubsection{Low-Rank SVD Solvers}
+
+Standard SVD of the $N \times L$ trajectory matrix exhibits $\mathcal{O}(NL\min(N,L))$ complexity. FastSSD replaces this with iterative solvers that never access the matrix directly: instead, each solver is given a function that accepts a vector $\mathbf{x}$ and returns the product $\mathbf{M}\mathbf{x}$ (or $\mathbf{M}^T\mathbf{x}$) via the FFT convolution of Eq.~(3). The solver calls this function repeatedly to probe the matrix's dominant singular subspace, without the matrix itself ever being formed.
+
+\textbf{Randomized SVD (rSVD).} The primary solver \cite{halko2011} extracts the top-$K$ singular triplets through the following steps:
+\begin{enumerate}
+    \item \emph{Random sketch.} Generate a Gaussian test matrix $\mathbf{\Omega} \in \mathbb{R}^{L \times K}$ and compute the sketch $\mathbf{Y} = \mathbf{M}\mathbf{\Omega}$ via the implicit FFT operator.
+    \item \emph{Power iteration.} Refine the sketch by repeating $\mathbf{Y} \leftarrow \mathbf{M}(\mathbf{M}^T\mathbf{Y})$ for $q$ iterations (typically $q = 2$), each step using the implicit operator.
+    \item \emph{Orthogonal basis.} Compute $\mathbf{Q}$ via QR factorization of $\mathbf{Y}$, so that $\mathbf{Q}$ spans an approximate basis for the dominant column space.
+    \item \emph{Project and decompose.} Form the small matrix $\mathbf{B} = \mathbf{Q}^T\mathbf{M}$ (again via the implicit operator) and compute its dense SVD to obtain the final singular values and vectors.
+\end{enumerate}
+The overall cost per iteration is:
+\begin{equation}
+\mathcal{O}(KN \log N)
+\end{equation}
+for fixed rank $K$ and power-iteration count $q$ (typically $q = 2$, $K = 60$); overall complexity is $\mathcal{O}(mKN \log N)$ where $m$ is the number of extracted components. Because rSVD is inherently stochastic, a fixed-seed PRNG (\texttt{RandomState(42)}) is used to ensure reproducibility: the same input always produces the same output. Note that seed-fixing does not eliminate the approximation error inherent to randomized projection, it only makes that error deterministic and repeatable. The result remains conditioned on the particular seed, though for well-oversampled problems any single draw is expected to yield a near-optimal approximation with high probability \cite{halko2011}.
+
+\textbf{ARPACK.} As an alternative, FastSSD supports ARPACK \cite{lehoucq1998}, an eigensolver accessed through \texttt{scipy.sparse.linalg.svds}. ARPACK applies the implicitly restarted Lanczos method to the augmented matrix $\begin{pmatrix} \mathbf{0} & \mathbf{M} \\ \mathbf{M}^T & \mathbf{0} \end{pmatrix}$, using the same implicit matrix-vector products as rSVD. The Lanczos algorithm itself is deterministic given a fixed starting vector; however, SciPy's default implementation initializes the starting vector randomly when none is specified, so reproducibility depends on the implementation's random state.
+
+\textbf{Solver comparison.} Both solvers share the same asymptotic cost per matrix-vector product ($\mathcal{O}(N \log N)$) and memory ($\mathcal{O}(N)$), since both operate through the implicit FFT operator. rSVD uses a fixed number of products ($2(q+1)K$), making its wall-clock time predictable. ARPACK's iteration count depends on the singular value gap: when trailing singular values are clustered (as occurs under heavy noise), convergence can slow significantly, whereas rSVD is unaffected by spectral clustering. rSVD was chosen as the default because its fixed iteration budget provides deterministic runtime, and its implicit rank truncation confers a noise-filtering advantage (Section~\ref{sec:results}). PRIMME\_SVDS was not evaluated because it is not part of the standard SciPy solver stack used in this thesis; adding it would require an additional dependency and separate integration and testing outside the scope of this work.
+
+\subsubsection{Automated Parameter Initialization}
+
+The embedding dimension $L$ determines the frequency resolution of the trajectory matrix: it must span enough samples to capture at least one full period of the lowest-frequency component of interest \cite{bonizzi2014}. Both standard SSD and FastSSD derive $L$ from the signal's spectral content rather than requiring manual specification. The Power Spectral Density (PSD) of the residual is estimated via Welch's method, which partitions the signal into overlapping segments, computes a periodogram for each, and averages them. This averaging reduces the variance of the spectral estimate compared to a single periodogram, yielding a more reliable frequency peak under noise. The dominant frequency $f_{\max}$ is identified as the PSD peak, and the embedding dimension is set as:
+\begin{equation}
+L = \alpha \cdot \frac{F_s}{f_{\max}}, \quad \alpha \approx 3.0
+\end{equation}
+where $F_s / f_{\max}$ is the period of the dominant component in samples \cite{bonizzi2014}. The multiplier $\alpha$ ensures that the embedding window spans approximately three full periods, providing sufficient structure for the SVD to separate the component from neighboring frequencies. This heuristic is applied identically in both implementations to ensure a fair comparison.
+
+\subsubsection{Algorithm Summary}
+
+The complete FastSSD pipeline is summarized in Algorithm~\ref{alg:fastssd}.
+
+\begin{algorithm}[t]
+\caption{FastSSD: Implicit FFT-based SSD}
+\label{alg:fastssd}
+\begin{algorithmic}[1]
+\REQUIRE Signal $\mathbf{v}$ (length $N$), sampling rate $F_s$, threshold $\tau$
+\ENSURE Components $\{c_1, c_2, \ldots, c_m\}$
+\STATE $\mathbf{r} \leftarrow \mathbf{v} - \text{mean}(\mathbf{v})$
+\STATE $L \leftarrow \alpha \cdot F_s / f_{\max}(\mathbf{r})$ \COMMENT{Spectral heuristic}
+\STATE $\hat{\mathbf{v}} \leftarrow \text{FFT}(\mathbf{r})$ \COMMENT{Precompute once}
+\WHILE{$\|\mathbf{r}\|^2 / \|\mathbf{v}\|^2 > \tau$}
+    \STATE Estimate dominant frequency $f_d$ from PSD of $\mathbf{r}$
+    \STATE Define implicit operators $\mathbf{M}(\cdot)$, $\mathbf{M}^T(\cdot)$ via FFT
+    \STATE $\mathbf{U}, \mathbf{S}, \mathbf{V}^T \leftarrow \text{SVD}_K(\mathbf{M})$ \COMMENT{rSVD or ARPACK}
+    \STATE Select components near $f_d$ by spectral analysis of $\mathbf{U}$
+    \STATE $c_k \leftarrow$ reconstruct via diagonal averaging
+    \STATE $\mathbf{r} \leftarrow \mathbf{r} - c_k$
+\ENDWHILE
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experiments}
+
+This section describes the experimental design used to evaluate FastSSD along the four research questions. All experiments were executed on a workstation with an AMD Ryzen 7 7800X3D processor and 32~GB DDR5 RAM, running Python~3.14.3, NumPy~2.4.2, and SciPy~1.17.0. Execution times were measured using \texttt{time.perf\_counter()} and peak memory via \texttt{tracemalloc}.
+
+Four implementations were compared: \textbf{FastSSD} (implicit FFT with rSVD or ARPACK, $K\!=\!60$, $\alpha\!=\!3.0$, $\tau\!=\!0.01$), \textbf{Standard SSD} (explicit trajectory with full SVD), \textbf{EMD} (PyEMD), and \textbf{EEMD} (100 ensemble trials). Synthetic signals used $F_s = 100$~Hz with additive white Gaussian noise at specified SNRs. The embedding dimension for standard SSD was set identically to FastSSD's spectral heuristic for fair comparison.
+
+\textbf{Output Equivalence (RQ1--RQ3).} To characterize the accuracy of the implicit formulation and the fidelity of rSVD relative to deterministic solvers, FastSSD was compared against standard SSD on five signal types of increasing complexity. A pure 10~Hz tone tests basic operator correctness with a single circulant component. A multi-component signal (5+20~Hz) tests whether iterative deflation correctly separates two distinct frequencies. A noisy multi-component (SNR~$\approx$~10~dB) tests whether the implicit formulation handles noise identically to the explicit construction. A linear chirp (5--40~Hz) stresses the circulant assumption with a non-stationary frequency that varies over time. A CWRU bearing segment tests generalization to real-world data with no controlled ground truth. To isolate the effect of the SVD solver from the matrix formulation, a three-way solver comparison (Standard SSD, FastSSD-rSVD, FastSSD-ARPACK) was conducted on a synthetic Local Field Potential (LFP) BandPass dataset ($F_s = 1{,}000$~Hz, four known source components provided as MATLAB reference data for the original SSD implementation \cite{bonizzi2014}), where the only variable is the decomposition method.
+
+\textbf{Noise Divergence (RQ3).} To determine under which noise conditions rSVD-based decomposition diverges from full-rank SVD---and whether the divergence is beneficial---the SNR was swept from 40~dB to $-10$~dB on a 5~Hz sine wave ($N = 1{,}000$). At each SNR level, additive white Gaussian noise was generated by drawing independent samples from a zero-mean normal distribution and scaling them so that the ratio of mean-square signal power to mean-square noise power matched the target SNR. This standard procedure ensures that higher SNR values correspond to cleaner signals, while negative SNR values produce signals dominated by noise. Divergence between the two outputs was quantified using the normalized root mean square error (NRMSE), defined as the $\ell_2$ norm of the difference between FastSSD's and standard SSD's first extracted components, divided by the $\ell_2$ norm of the standard SSD output:
+\begin{equation}
+\text{NRMSE} = \frac{\|\mathbf{c}_{\text{fast}} - \mathbf{c}_{\text{std}}\|_2}{\|\mathbf{c}_{\text{std}}\|_2}
+\end{equation}
+Agreement with the clean ground truth was measured via Pearson correlation. Both metrics were averaged over 50 independent noise realizations (seeds 0--49) to provide mean $\pm$ standard deviation estimates.
+
+\textbf{Scalability (RQ1--RQ2).} To quantify the extent of memory and runtime reduction, signal length $N$ was swept from 500 to 20{,}000 samples with $L = N/4$. Empirical time and memory were recorded for power-law fitting. A Monte Carlo simulation with 1{,}000 runs assessed the degree of rSVD reproducibility.
+
+\textbf{Decomposition Quality (RQ3--RQ4).} To identify the signal conditions under which FastSSD matches or exceeds competing methods, four scenarios tested robustness: frequency resolution with closely spaced sine waves, noise robustness across SNR 30~dB to $-5$~dB (50 noise realizations per SNR level), mode mixing under intermittent transient bursts, and FM tracking of linear chirps. FastSSD was also applied to the CWRU bearing dataset \cite{cwru} for outer-race fault diagnosis, with the window length manually set to $L = 100$.
+
+\textbf{Rank Sensitivity (RQ3).} To assess how the rank parameter affects solver approximation quality, the rank limit $K$ was swept to measure its effect on reconstruction error and convergence behavior.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Output Equivalence}
+\label{sec:equivalence}
+
+On all clean signals, FastSSD achieved reconstruction correlations exceeding 0.9999 with zero frequency deviation relative to standard SSD (Table~\ref{tab:equivalence}). The three-way solver comparison yielded cross-solver correlations of 0.999 for every matched component, with ground-truth correlations of 0.93--0.94 across all four sources.
+
+\begin{table}[t]
+\centering
+\caption{Output equivalence between FastSSD and standard SSD. Both methods extracted the same number of components in every case. All correlations are rounded to four decimal places.}
+\label{tab:equivalence}
+\footnotesize
+\begin{tabular}{lccccc}
+\hline
+Signal & $N$ & \#Comp & Recon & Comp & Max $\Delta f$ \\
+       &     &        & Corr  & Corr & (Hz) \\
+\hline
+Pure 10\,Hz tone        & 500  & 1 & 1.0000 & 1.0000 & 0.00 \\
+Multi (5+20\,Hz)        & 1000 & 2 & 1.0000 & 1.0000 & 0.00 \\
+Noisy multi (SNR$\approx$10) & 1000 & 5 & 1.0000 & 1.0000 & 0.00 \\
+Linear chirp 5--40\,Hz  & 1000 & 5 & 1.0000 & 1.0000 & 0.00 \\
+CWRU bearing            & 2000 & 5 & 1.0000 & 1.0000 & 0.00 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Noise Divergence}
+
+Fig.~\ref{fig:noise_divergence} reports mean values and $\pm 1\sigma$ bands across 50 independent noise realizations per SNR level. For SNR~$\ge$~15~dB, both algorithms produced indistinguishable outputs (NRMSE~$=$~0.0000). As SNR decreased, outputs progressively diverged: at $-10$~dB the mean NRMSE reached $0.043 \pm 0.053$. When cross-referenced against the clean ground truth, FastSSD exhibited higher mean correlation than standard SSD at every SNR level below 15~dB ($r = 0.983 \pm 0.010$ vs.\ $r = 0.978 \pm 0.013$ at $-10$~dB). This advantage is consistent with the theoretical prediction that rank truncation filters noise-floor singular values.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{thesis_figures/exp14_noise_divergence.png}
+    \caption{Noise divergence between FastSSD and standard SSD (mean $\pm 1\sigma$, $n = 50$ noise realizations). Left: NRMSE increases as noise dominates. Right: FastSSD maintains higher ground-truth correlation at all noise levels.}
+    \label{fig:noise_divergence}
+\end{figure*}
+
+\subsection{Computational Efficiency and Memory}
+
+Standard SSD exhibited quadratic memory growth, exhausting RAM beyond ${\sim}5{,}000$ samples; FastSSD's peak memory grew linearly across all tested lengths (Fig.~\ref{fig:memory}), consistent with the theoretical $\mathcal{O}(N)$ bound. Execution time measurements across signal lengths from 500 to 20{,}000 samples were well fit by an $a \cdot N \log N + b$ model (Fig.~\ref{fig:complexity}), supporting the predicted $\mathcal{O}(N \log N)$ scaling; standard SSD's timings grew cubically over the same range. The Monte Carlo simulation yielded per-sample variance of strictly zero across all 1{,}000 runs, confirming reproducibility. On the CWRU bearing dataset, FastSSD processed up to 400{,}000 samples---a scale where standard SSD fails from memory exhaustion. Envelope spectrum analysis of the extracted bearing component revealed the Ball Pass Frequency Outer race (BPFO) fault frequency and its harmonics, confirming that FastSSD recovers physically meaningful fault signatures at this scale.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{thesis_figures/exp4_complexity_class.png}
+    \caption{Empirical complexity class analysis. FastSSD exhibits $\mathcal{O}(N \log N)$ scaling; standard SSD follows $\mathcal{O}(N^3)$.}
+    \label{fig:complexity}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{thesis_figures/exp2_memory_scaling.png}
+    \caption{Peak memory usage. Standard SSD scales as $\mathcal{O}(N^2)$; FastSSD remains at $\mathcal{O}(N)$.}
+    \label{fig:memory}
+\end{figure}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{thesis_figures/exp12_ablation_study.png}
+    \caption{Rank sensitivity analysis. Left: reconstruction error (NRMSE vs.\ standard SSD) decreases with $K$, with diminishing returns beyond $K \approx 60$. Right: execution time peaks near $K = 200$ due to the interaction between per-iteration SVD cost and total iteration count; the dashed line shows standard SSD runtime.}
+    \label{fig:rank_sensitivity}
+\end{figure*}
+
+\subsection{Decomposition Quality}
+
+Fig.~\ref{fig:noise_robustness} shows the four-way noise robustness comparison across 50 independent noise realizations. At high SNR ($\ge$~20~dB), EMD achieved the highest mean correlation ($r \approx 0.998$), while FastSSD and standard SSD performed identically ($r \approx 0.98$). Below $\sim$15~dB, FastSSD's rank-truncation advantage emerged: at $-5$~dB, FastSSD achieved $r = 0.951 \pm 0.025$ versus standard SSD $r = 0.875 \pm 0.030$, EMD $r = 0.624 \pm 0.063$, and EEMD $r = 0.619 \pm 0.059$. FastSSD exceeded standard SSD in mean correlation at 7 of 8 SNR levels tested (tied at high SNR) and exceeded EEMD at all 8.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{thesis_figures/exp6_noise_robustness.png}
+    \caption{Noise robustness comparison (mean $\pm 1\sigma$, $n = 50$). FastSSD maintains the highest correlation among SSD-based methods at all SNR levels; EMD outperforms at high SNR but degrades rapidly below 15~dB.}
+    \label{fig:noise_robustness}
+\end{figure}
+
+
+
+\subsection{Rank Sensitivity}
+
+Fig.~\ref{fig:rank_sensitivity} shows the effect of the SVD rank limit $K$ on reconstruction accuracy and execution time. Reconstruction error decreased rapidly with increasing $K$, falling from ${\sim}10^{-7}$ at $K = 10$ to ${\sim}10^{-9}$ at $K = 300$, with diminishing returns beyond $K \approx 60$. Total execution time exhibited a non-monotonic peak near $K = 200$: at low $K$, fewer matrix-vector products are needed per SVD call but more deflation iterations are required to satisfy the convergence threshold; at high $K$ (${\ge}300$), the SVD captures noise-floor singular values, causing the energy threshold to be met in a single iteration (premature convergence). The default $K = 60$ balances accuracy, speed, and convergence stability.
+
+
+
+\section{Discussion}
+
+\subsection{Interpretation of Results}
+
+The output equivalence results (Section~\ref{sec:equivalence}) confirm that the implicit FFT formulation introduces no numerical artifacts, validating the use of circulant embedding and the Convolution Theorem for structured matrix-vector products as established in the literature \cite{gray2006, golub2013, beliakov2014}. The three-way solver comparison further demonstrates that the choice between rSVD and ARPACK has no effect on decomposition quality, validating the modular solver architecture.
+
+The noise divergence finding is the most significant result. Standard SSD computes its energy threshold across the full singular value spectrum, forcing it to retain noise-floor components. FastSSD, with bounded rank $K$, implicitly truncates the lowest-energy singular values. In SSA theory, white noise energy spreads across the singular value spectrum rather than concentrating in the leading components \cite{golyandina2001}; the empirical results of this thesis confirm that this property extends to the SSD setting, where the truncated singular values predominantly carry noise rather than signal. In effect, under noisy conditions FastSSD is not merely an acceleration of SSD but a \emph{regularized} variant: the bounded-rank low-rank approximation acts as an implicit denoiser, discarding singular components whose energy falls below the truncation boundary. This dual role---computational optimization on clean signals, regularized decomposition under noise---is the central finding of this thesis.
+
+The scalability results confirm the theoretical complexity analysis: $\mathcal{O}(N \log N)$ time and $\mathcal{O}(N)$ memory, compared to $\mathcal{O}(N^3)$ and $\mathcal{O}(N^2)$ for standard SSD. The strict zero variance in the Monte Carlo simulation validates that fixed-seed rSVD achieves perfect determinism, addressing the reproducibility concern inherent to randomized methods \cite{halko2011}.
+
+The rank sensitivity analysis reveals that the rank limit $K$ interacts non-trivially with the convergence threshold: at excessively high $K$, the algorithm captures noise-floor singular values, causing premature convergence. This confirms that moderate rank is necessary not only for computational efficiency but also for algorithmic correctness.
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+Several limitations should be noted. First, the spectral-heuristic parameter initialization relies on the dominant PSD peak, which for amplitude-modulated signals corresponds to the carrier rather than the modulation envelope, causing the CWRU experiment to require manual tuning. A multi-scale or envelope-aware initialization could address this. Second, while $K = 60$ performed well across all scenarios, an adaptive rank selection strategy based on singular value gap detection could improve robustness. Third, the number of power iterations $q = 2$ was chosen empirically; a principled criterion based on spectral decay rate could provide theoretical guarantees. Fourth, fixing the rSVD seed sacrifices the probabilistic generality of the Halko et al.\ \cite{halko2011} error bounds, which hold in expectation over independent random draws: a fixed seed collapses the ensemble to a single deterministic realization, leaving the worst-case behavior of that particular draw uncharacterized. The seed was fixed purely for reproducibility, and there is no theoretical reason to expect decomposition quality to depend on the specific seed choice, since any single draw succeeds with high probability when oversampling is sufficient \cite{martinsson2020}. However, this thesis did not systematically verify seed independence (for example, by comparing reconstruction quality across multiple seeds) and such a study would be needed to confirm that the fixed-seed results generalize. Fifth, all noise robustness experiments use additive white Gaussian noise, whose energy spreads across the singular value spectrum rather than concentrating in the leading components \cite{golyandina2001}: the property that makes rank truncation an effective noise filter. Under coloured, impulsive, or non-stationary noise, the noise energy may concentrate in the leading singular values, potentially undermining FastSSD's filtering advantage; the extent to which the results generalize beyond Gaussian noise remains untested. Finally, all experiments were conducted on a single hardware platform; GPU-accelerated FFT operators could enable real-time deployment.
+
+\section{Conclusions}
+
+This thesis proposed and validated FastSSD, an optimized algorithmic redesign of Singular Spectrum Decomposition. The four research questions are answered as follows.
+
+\textbf{RQ1:} The circulant and Hankel structure of SSD's trajectory matrix enables exact reformulation as an implicit operator: circulant matrices are diagonalized by the DFT, reducing matrix-vector products to FFT convolutions; Hankel matrices are handled via zero-padded linear convolution. Both cases eliminate explicit matrix construction entirely.
+
+\textbf{RQ2:} The implicit formulation reduces memory from $\mathcal{O}(N^2)$ to $\mathcal{O}(N)$ with no boundary artifacts. Numerical accuracy is preserved to machine precision ($\sim\!10^{-12}$) on clean signals; under noisy conditions (SNR~$\ge$~15~dB), outputs remain indistinguishable from standard SSD across 50 independent noise realizations, with controlled divergence emerging only at lower SNR.
+
+\textbf{RQ3:} Fixed-seed rSVD achieves perfect determinism (zero per-sample variance across 1{,}000 runs) and produces decompositions equivalent to both full SVD and ARPACK on clean signals (cross-solver correlation 0.999). Under noisy conditions, rSVD's bounded rank acts as an implicit noise filter: across 50 noise realizations, FastSSD yielded higher mean ground-truth correlation than full-rank standard SSD at every SNR level below 15~dB ($r = 0.983 \pm 0.010$ vs.\ $r = 0.978 \pm 0.013$ at $-10$~dB).
+
+\textbf{RQ4:} FastSSD achieves $\mathcal{O}(N \log N)$ time and $\mathcal{O}(N)$ memory versus $\mathcal{O}(N^3)$ and $\mathcal{O}(N^2)$ for standard SSD, scaling to 400{,}000 samples where standard SSD fails. In decomposition quality under noise ($n = 50$ realizations), FastSSD exceeded standard SSD in mean correlation at 7 of 8 SNR levels and exceeded EEMD at all 8, with the advantage widening as noise increases ($r = 0.951 \pm 0.025$ vs.\ $r = 0.875 \pm 0.030$ at $-5$~dB). EMD achieved higher correlation than FastSSD at high SNR ($\ge$~20~dB) but degraded rapidly below 15~dB.
+
+Beyond its technical contributions, FastSSD has broader societal implications. By reducing the computational requirements of SSD by orders of magnitude, it makes advanced signal decomposition accessible on resource-constrained devices, enabling biomedical monitoring in clinical and field settings where computational resources are limited. In industrial contexts, the ability to process long vibration signals on edge hardware enables predictive maintenance systems that can reduce equipment failures, improving workplace safety and reducing waste. Furthermore, in the financial sector, the capacity to rapidly decompose massive, high-frequency market data allows institutions to isolate underlying macroeconomic trends from intraday volatility, enabling more robust algorithmic trading and systemic risk monitoring.
+
+Future directions include adaptive rank selection, GPU-accelerated FFT operators, extension to multivariate decomposition, and envelope-aware spectral heuristics for amplitude-modulated signals.
+
+\begin{thebibliography}{00}
+\bibitem{huang1998} N.~E.~Huang, Z.~Shen, S.~R.~Long, M.~C.~Wu, H.~H.~Shih, Q.~Zheng, N.-C.~Yen, C.~C.~Tung, and H.~H.~Liu, ``The empirical mode decomposition and the Hilbert spectrum for nonlinear and non-stationary time series analysis,'' \emph{Proc. Roy. Soc. London A}, vol.~454, no.~1971, pp.~903--995, 1998.
+\bibitem{bonizzi2014} P.~Bonizzi, J.~M.~H.~Karel, O.~Meste, and R.~L.~M.~Peeters, ``Singular spectrum decomposition: A new method for time series decomposition,'' \emph{Adv. Adapt. Data Anal.}, vol.~6, no.~4, p.~1450011, 2014.
+\bibitem{halko2011} N.~Halko, P.~G.~Martinsson, and J.~A.~Tropp, ``Finding structure with randomness: Probabilistic algorithms for constructing approximate matrix decompositions,'' \emph{SIAM Rev.}, vol.~53, no.~2, pp.~217--288, 2011.
+\bibitem{martinsson2020} P.~G.~Martinsson and J.~A.~Tropp, ``Randomized numerical linear algebra: Foundations and algorithms,'' \emph{Acta Numerica}, vol.~29, pp.~403--572, 2020.
+\bibitem{gray2006} R.~M.~Gray, ``Toeplitz and circulant matrices: A review,'' \emph{Found. Trends Commun. Inf. Theory}, vol.~2, no.~3, pp.~155--239, 2006.
+\bibitem{golub2013} G.~H.~Golub and C.~F.~Van~Loan, \emph{Matrix Computations}, 4th~ed. Johns Hopkins Univ. Press, 2013.
+\bibitem{beliakov2014} G.~Beliakov, ``On fast matrix-vector multiplication with a Hankel matrix in multiprecision arithmetics,'' \emph{arXiv:1402.5287}, 2014.
+\bibitem{korobeynikov2010} A.~Korobeynikov, ``Computation- and space-efficient implementation of SSA,'' \emph{Statist. Interface}, vol.~3, no.~3, pp.~357–368, 2010.
+\bibitem{golyandina2001} N.~Golyandina, V.~Nekrutkin, and A.~A.~Zhigljavsky, \emph{Analysis of Time Series Structure: SSA and Related Techniques}. Chapman and Hall/CRC, 2001.
+\bibitem{wu2009} Z.~Wu and N.~E.~Huang, ``Ensemble empirical mode decomposition: A noise-assisted data analysis method,'' \emph{Adv. Adapt. Data Anal.}, vol.~1, no.~1, pp.~1--41, 2009.
+\bibitem{cwru} K.~A.~Loparo, ``Case Western Reserve University Bearing Data Center.'' [Online]. Available: https://engineering.case.edu/bearingdatacenter
+\bibitem{lehoucq1998} R.~B.~Lehoucq, D.~C.~Sorensen, and C.~Yang, \emph{ARPACK Users' Guide: Solution of Large-Scale Eigenvalue Problems with Implicitly Restarted Arnoldi Methods}. SIAM, 1998.
+\bibitem{torres2011} M.~E.~Torres, M.~A.~Colominas, G.~Schlotthauer, and P.~Flandrin, ``A complete ensemble empirical mode decomposition with adaptive noise,'' in \emph{Proc. IEEE ICASSP}, 2011, pp.~4144--4147.
+\end{thebibliography}
+
+\end{document}

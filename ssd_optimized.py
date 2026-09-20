@@ -2,16 +2,17 @@ import numpy as np
 from scipy.signal import welch, fftconvolve
 from scipy.optimize import curve_fit
 from scipy.linalg import svd, qr
-from scipy.sparse.linalg import svds
+from scipy.sparse.linalg import svds, LinearOperator
 import time
 
 class SSD:
-    def __init__(self, Fs, threshold=0.01, max_components=1000, window_length='auto', svd_rank_limit=50):
+    def __init__(self, Fs, threshold=0.01, max_components=1000, window_length='auto', svd_rank_limit=60, svd_solver='rsvd'):
         self.Fs = Fs
         self.threshold = threshold
         self.max_components = max_components
         self.window_length = window_length
         self.svd_rank_limit = svd_rank_limit
+        self.svd_solver = svd_solver
         self.components = []
 
     def fit(self, signal):
@@ -21,6 +22,9 @@ class SSD:
         signal = np.array(signal)
         N = len(signal)
         v = signal - np.mean(signal)
+        if np.sum(v**2) < 1e-12:
+            return np.array([])
+            
         self.components = []
         
         residual = v.copy()
@@ -65,10 +69,24 @@ class SSD:
                 def rmatvec_hankel(Y):
                     return self._rmatvec_hankel_fft(v_iter, Y)
                 
-                # Randomized SVD with implicit Hankel multiplication
+                # SVD with implicit Hankel multiplication
                 # We only need k=1 for trend usually, but let's ask for a few more to be safe
                 k_trend = 5
-                U, S, Vt = self._randomized_svd_generic(matvec_hankel, rmatvec_hankel, k_trend, L_col, n_iter=10)
+                if self.svd_solver == 'arpack':
+                    lin_op = LinearOperator((L_row, L_col), matvec=matvec_hankel, rmatvec=rmatvec_hankel)
+                    k_trend_arpack = min(k_trend, min(L_row, L_col) - 1)
+                    k_trend_arpack = max(1, k_trend_arpack) # Ensure at least 1
+                    try:
+                        U, S, Vt = svds(lin_op, k=k_trend_arpack, solver='arpack')
+                        idx_sorted = np.argsort(S)[::-1]
+                        U = U[:, idx_sorted]
+                        S = S[idx_sorted]
+                        Vt = Vt[idx_sorted, :]
+                    except Exception as e:
+                        print(f"ARPACK svds failed for Hankel trend: {e}. Falling back to rSVD.")
+                        U, S, Vt = self._randomized_svd_generic(matvec_hankel, rmatvec_hankel, k_trend, L_col, n_iter=3)
+                else:
+                    U, S, Vt = self._randomized_svd_generic(matvec_hankel, rmatvec_hankel, k_trend, L_col, n_iter=3)
                 
                 # Reconstruct
                 component = self._reconstruct_component_hankel(U, S, Vt, L_row, L_col)
@@ -103,12 +121,24 @@ class SSD:
                 def rmatvec_circular(Y):
                     return self._rmatvec_m_fft(v_fft, Y, l)
                 
-                # Randomized SVD (rSVD) with implicit matrix multiplication
+                # SVD with implicit matrix multiplication
                 k_pre = min(l, self.svd_rank_limit) 
                 k_rsvd = k_pre + 5
                 if k_rsvd > l: k_rsvd = l
                 
-                U, S, Vt = self._randomized_svd_generic(matvec_circular, rmatvec_circular, k_rsvd, l, n_iter=10)
+                if self.svd_solver == 'arpack':
+                    lin_op = LinearOperator((N, l), matvec=matvec_circular, rmatvec=rmatvec_circular)
+                    k_rsvd_arpack = min(k_rsvd, min(N, l) - 1)
+                    k_rsvd_arpack = max(1, k_rsvd_arpack)
+                    try:
+                        U, S, Vt = svds(lin_op, k=k_rsvd_arpack, solver='arpack')
+                        # Sort singular values in descending order, arpack may not guarantee order
+                        # but typically returns smallest magnitude, we asked for largest (svds default)
+                    except Exception as e:
+                        print(f"ARPACK svds failed for Circular oscillatory: {e}. Falling back to rSVD.")
+                        U, S, Vt = self._randomized_svd_generic(matvec_circular, rmatvec_circular, k_rsvd, l, n_iter=2)
+                else:
+                    U, S, Vt = self._randomized_svd_generic(matvec_circular, rmatvec_circular, k_rsvd, l, n_iter=2)
                 
                 # Sort singular values
                 idx_sorted = np.argsort(S)[::-1]
@@ -244,8 +274,9 @@ class SSD:
         l_col: number of columns in M (for random matrix generation)
         """
         try:
-            # 1. Generate random test matrix Omega (l_col x k)
-            Omega = np.random.randn(l_col, k)
+            # 1. Generate random test matrix Omega (l_col x k) using a fixed seed for determinism
+            rng = np.random.RandomState(42)  # Fixed-seed constraint as per thesis proposal
+            Omega = rng.randn(l_col, k)
             
             # 2. Compute Y = M * Omega
             Y = matvec(Omega)
@@ -286,13 +317,16 @@ class SSD:
         # X is L_col x k
         # Y is L_row x k
         
-        L_col, k = X.shape
+        L_col = X.shape[0] if X.ndim == 1 else X.shape[0]
+        k = 1 if X.ndim == 1 else X.shape[1]
+        X_2d = X.reshape(-1, 1) if X.ndim == 1 else X
+        
         N = len(v)
         L_row = N - L_col + 1
         
         # Reverse X for correlation via convolution
         # X_rev: rows are reversed time indices
-        X_rev = X[::-1, :]
+        X_rev = X_2d[::-1, :]
         
         # FFT size should be at least N
         n_fft = N
@@ -315,7 +349,7 @@ class SSD:
         start_idx = L_col - 1
         Y = Y_full[start_idx : start_idx + L_row, :]
             
-        return Y
+        return Y.flatten() if X.ndim == 1 else Y
 
     def _rmatvec_hankel_fft(self, v, Y):
         """
@@ -327,12 +361,15 @@ class SSD:
         # Z is L_col x k
         # This is correlation of v and Y_reversed.
         
-        L_row, k = Y.shape
+        L_row = Y.shape[0] if Y.ndim == 1 else Y.shape[0]
+        k = 1 if Y.ndim == 1 else Y.shape[1]
+        Y_2d = Y.reshape(-1, 1) if Y.ndim == 1 else Y
+        
         N = len(v)
         L_col = N - L_row + 1
         
         # Reverse Y
-        Y_rev = Y[::-1, :]
+        Y_rev = Y_2d[::-1, :]
         
         n_fft = N
         V_fft = np.fft.rfft(v, n=n_fft)
@@ -347,7 +384,7 @@ class SSD:
         start_idx = L_row - 1
         Z = Z_full[start_idx : start_idx + L_col, :]
             
-        return Z
+        return Z.flatten() if Y.ndim == 1 else Z
 
     def _matvec_m_fft(self, v_fft, X, N):
         """
@@ -355,7 +392,10 @@ class SSD:
         M is N x l (circular shifts of v).
         Optimized for memory by processing in blocks.
         """
-        l, k = X.shape
+        l = X.shape[0] if X.ndim == 1 else X.shape[0]
+        k = 1 if X.ndim == 1 else X.shape[1]
+        X_2d = X.reshape(-1, 1) if X.ndim == 1 else X
+        
         Y = np.zeros((N, k))
         
         # Block size to keep memory usage low
@@ -364,11 +404,11 @@ class SSD:
         # N=1M -> 16MB per vector.
         # 3 * 16MB = 48MB per vector.
         # Block size 5 is safe.
-        block_size = 5
+        block_size = 16
         
         for i in range(0, k, block_size):
             end = min(i + block_size, k)
-            X_block = X[:, i:end]
+            X_block = X_2d[:, i:end]
             w = end - i
             
             X_padded = np.zeros((N, w))
@@ -380,21 +420,24 @@ class SSD:
             
             Y[:, i:end] = Y_block
             
-        return Y
+        return Y.flatten() if X.ndim == 1 else Y
 
     def _rmatvec_m_fft(self, v_fft, Y, l):
         """
         Computes Z = M.T * Y using FFT.
         Optimized for memory by processing in blocks.
         """
-        N, k = Y.shape
+        N_shape = Y.shape[0] if Y.ndim == 1 else Y.shape[0]
+        k = 1 if Y.ndim == 1 else Y.shape[1]
+        Y_2d = Y.reshape(-1, 1) if Y.ndim == 1 else Y
+        
         Z = np.zeros((l, k))
         
-        block_size = 5
+        block_size = 16
         
         for i in range(0, k, block_size):
             end = min(i + block_size, k)
-            Y_block = Y[:, i:end]
+            Y_block = Y_2d[:, i:end]
             
             Y_fft = np.fft.fft(Y_block, axis=0)
             Z_fft = np.conj(v_fft[:, np.newaxis]) * Y_fft
@@ -402,7 +445,7 @@ class SSD:
             
             Z[:, i:end] = Z_block[:l, :]
             
-        return Z
+        return Z.flatten() if Y.ndim == 1 else Z
 
     def _reconstruct_component_hankel(self, U, S, Vt, L_row, L_col):
         # Reconstruct from U * S * Vt for Hankel matrix

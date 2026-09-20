@@ -1,0 +1,35 @@
+
+============================================================
+EXP 12: ABLATION STUDY — rSVD HYPERPARAMETERS
+============================================================
+  Rank= 10 | Time=4.9951s | NRMSE=0.0000
+  Rank= 20 | Time=8.2210s | NRMSE=0.0000
+  Rank= 40 | Time=16.6337s | NRMSE=0.0000
+  Rank= 60 | Time=26.0506s | NRMSE=0.0000
+  Rank=100 | Time=45.0200s | NRMSE=0.0000
+  Rank=150 | Time=62.1006s | NRMSE=0.0000
+  Rank=200 | Time=67.3173s | NRMSE=0.0000
+  Rank=300 | Time=63.5072s | NRMSE=0.0000
+  Rank=400 | Time=54.7432s | NRMSE=0.0000
+-> Saved exp12_ablation_study.png
+
+============================================================
+EXP 13: BOUNDARY CONDITIONS — EDGE EFFECT ANALYSIS
+============================================================
+-> Saved exp13_boundary_conditions.png
+
+============================================================
+EXP 14: EQUIVALENCE DIVERGENCE UNDER NOISE
+============================================================
+  SNR  40.0 dB | Divergence NRMSE=0.0000 | Opt Corr=1.0000 | Reg Corr=1.0000
+  SNR  35.0 dB | Divergence NRMSE=0.0000 | Opt Corr=1.0000 | Reg Corr=1.0000
+  SNR  30.0 dB | Divergence NRMSE=0.0000 | Opt Corr=1.0000 | Reg Corr=1.0000
+  SNR  25.0 dB | Divergence NRMSE=0.0000 | Opt Corr=1.0000 | Reg Corr=1.0000
+  SNR  20.0 dB | Divergence NRMSE=0.0000 | Opt Corr=1.0000 | Reg Corr=1.0000
+  SNR  15.0 dB | Divergence NRMSE=0.0000 | Opt Corr=0.9999 | Reg Corr=0.9999
+  SNR  10.0 dB | Divergence NRMSE=0.0000 | Opt Corr=0.9998 | Reg Corr=0.9998
+  SNR   5.0 dB | Divergence NRMSE=0.0182 | Opt Corr=0.9993 | Reg Corr=0.9988
+  SNR   0.0 dB | Divergence NRMSE=0.0321 | Opt Corr=0.9977 | Reg Corr=0.9962
+  SNR  -5.0 dB | Divergence NRMSE=0.0543 | Opt Corr=0.9925 | Reg Corr=0.9882
+  SNR -10.0 dB | Divergence NRMSE=0.0749 | Opt Corr=0.9745 | Reg Corr=0.9647
+-> Saved exp14_noise_divergence.png
